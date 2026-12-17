@@ -15,7 +15,7 @@ RSS_URL = f"https://rssblog.ameba.jp/{BLOG_ID}/rss20.xml"
 STATE_FILE = Path(__file__).with_name("state.json")
 
 GEMINI_KEY = os.environ.get("GEMINI_API_KEY", "")
-GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-2.5-flash")
+GEMINI_MODEL = os.environ.get("GEMINI_MODEL") or "gemini-3.5-flash"
 DISCORD_WEBHOOK = os.environ.get("DISCORD_WEBHOOK_URL", "")
 TG_TOKEN = os.environ.get("TELEGRAM_BOT_TOKEN", "")
 TG_CHAT = os.environ.get("TELEGRAM_CHAT_ID", "")
@@ -85,14 +85,41 @@ def fetch_body(url):
     return clean_text(node.get_text()), images
 
 
+API_BASE = "https://generativelanguage.googleapis.com/v1beta"
+SKIP_WORDS = ("lite", "image", "tts", "live", "audio", "preview", "exp", "embedding", "computer", "robotics")
+
+
+def pick_model():
+    """目前的模型不能用時，自動挑一個可用的最新 Flash 模型"""
+    r = requests.get(f"{API_BASE}/models", headers={"x-goog-api-key": GEMINI_KEY},
+                     params={"pageSize": 1000}, timeout=30)
+    r.raise_for_status()
+    names = []
+    for m in r.json().get("models", []):
+        name = m["name"].removeprefix("models/")
+        if ("generateContent" in m.get("supportedGenerationMethods", [])
+                and "flash" in name and not any(w in name for w in SKIP_WORDS)):
+            names.append(name)
+    if not names:
+        raise RuntimeError("找不到可用的 Gemini Flash 模型")
+    ver = lambda n: [int(x) for x in re.findall(r"\d+", n)]
+    names.sort(key=ver, reverse=True)
+    print("改用模型：", names[0])
+    return names[0]
+
+
 def translate(title, body):
-    url = f"https://generativelanguage.googleapis.com/v1beta/models/{GEMINI_MODEL}:generateContent"
+    global GEMINI_MODEL
     payload = {
         "contents": [{"parts": [{"text": PROMPT.format(title=title, body=body)}]}],
         "generationConfig": {"temperature": 0.3},
     }
-    for attempt in range(3):
+    for attempt in range(4):
+        url = f"{API_BASE}/models/{GEMINI_MODEL}:generateContent"
         r = requests.post(url, headers={"x-goog-api-key": GEMINI_KEY}, json=payload, timeout=120)
+        if r.status_code == 404:
+            GEMINI_MODEL = pick_model()
+            continue
         if r.status_code in (429, 500, 503):
             time.sleep(20 * (attempt + 1))
             continue

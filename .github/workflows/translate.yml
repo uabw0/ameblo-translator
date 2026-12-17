@@ -43,6 +43,7 @@ jobs:
 
           check() {
             python translate.py || echo "本次檢查失敗，稍後再試"
+            [ -f state.json ] || return 0
             git add state.json
             git diff --cached --quiet || (git commit -q -m "update state" && git push -q) || true
           }

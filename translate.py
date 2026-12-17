@@ -150,7 +150,9 @@ def notify(title, link, translated, images):
     message = header + translated + footer
     sent = False
     if DISCORD_WEBHOOK:
-        for part in chunks(message, 1900):
+        # 文章連結用 <> 包起來，Discord 就不會再顯示一次預覽圖
+        dc_message = f"📝 {title}\n<{link}>\n\n" + translated + footer
+        for part in chunks(dc_message, 1900):
             requests.post(DISCORD_WEBHOOK, json={"content": part}, timeout=30).raise_for_status()
             time.sleep(1)
         sent = True

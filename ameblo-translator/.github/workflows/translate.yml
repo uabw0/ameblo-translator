@@ -1,0 +1,59 @@
+name: Ameblo 自動翻譯
+
+# GitHub 的 cron 是 UTC 時間（台灣時間 = UTC + 8）
+on:
+  schedule:
+    - cron: "*/20 0-11,16-23 * * *"   # 台灣 00:00～19:59：每 20 分鐘讀一次
+    - cron: "55 11 * * *"             # 台灣 19:55：開始盯場，每 1 分鐘讀一次到 24:00
+    - cron: "30 12-15 * * *"          # 備援：19:55 那次如果被 GitHub 漏掉，每小時補啟動盯場
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ameblo-translate
+  cancel-in-progress: false
+
+jobs:
+  run:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    env:
+      BLOG_ID: lienel
+      WATCH_INTERVAL: 60            # 盯場時幾秒讀一次
+      WATCH_END_UTC_HOUR: 16        # 盯到 UTC 16:00 = 台灣 24:00
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+      TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+      TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - run: pip install -r requirements.txt
+
+      - name: 檢查更新並翻譯
+        run: |
+          git config user.name "github-actions"
+          git config user.email "github-actions@users.noreply.github.com"
+
+          check() {
+            python translate.py || echo "本次檢查失敗，稍後再試"
+            [ -f state.json ] || return 0
+            git add state.json
+            git diff --cached --quiet || (git commit -q -m "update state" && git push -q) || true
+          }
+
+          check   # 至少讀一次
+
+          # 盯場模式：台灣 19:55～24:00 之間啟動的排程才會進入
+          if [ "${{ github.event_name }}" = "schedule" ] && [ "${{ github.event.schedule }}" != "*/20 0-11,16-23 * * *" ]; then
+            while [ "$(date -u +%H)" -ge 11 ] && [ "$(date -u +%H)" -lt "$WATCH_END_UTC_HOUR" ]; do
+              sleep "$WATCH_INTERVAL"
+              check
+            done
+          fi

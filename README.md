@@ -3,7 +3,6 @@
 Lienel 部落格（ameblo.jp/lienel）有新文章時，用 Gemini 翻成繁體中文並推播到 Discord。
 
 台灣時間 20:00～24:00 每 1 分鐘檢查一次，其他時段每 20 分鐘檢查一次
-Secrets：GEMINI_API_KEY、DISCORD_WEBHOOK_URL
 翻譯用詞：修改 translate.py 裡的 PROMPT
 手動執行：gh workflow run translate.yml
 
